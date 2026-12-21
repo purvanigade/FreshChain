@@ -3,6 +3,7 @@ const express = require('express');
 const router = express.Router();
 
 const Product = require('../models/Product');
+const Batch = require('../models/Batch');
 
 // GET: Fetch all products
 router.get('/', async (req, res) => {
@@ -42,6 +43,61 @@ router.get('/:id', async (req, res) => {
         res.status(400).json({
             success: false,
             message: 'Invalid product ID'
+        });
+    }
+});
+
+// GET: Fetch low-stock products
+router.get('/alerts/low-stock', async (req, res) => {
+    try {
+        const products = await Product.find();
+
+        const stockSummary = await Batch.aggregate([
+            {
+                $group: {
+                    _id: '$product',
+                    totalQuantity: { $sum: '$quantity' }
+                }
+            }
+        ]);
+
+        const lowStockProducts = products
+            .map(product => {
+                const stock = stockSummary.find(
+                    item => item._id.toString() === product._id.toString()
+                );
+
+                const availableStock = stock
+                    ? stock.totalQuantity
+                    : 0;
+
+                return {
+                    _id: product._id,
+                    name: product.name,
+                    sku: product.sku,
+                    unit: product.unit,
+                    minimumStock: product.minimumStock,
+                    availableStock,
+                    shortage: Math.max(
+                        product.minimumStock - availableStock,
+                        0
+                    )
+                };
+            })
+            .filter(product =>
+                product.availableStock < product.minimumStock
+            );
+
+        res.status(200).json({
+            success: true,
+            count: lowStockProducts.length,
+            lowStockProducts
+        });
+
+    } catch (error) {
+        res.status(500).json({
+            success: false,
+            message: error.message
         });
     }
 });
