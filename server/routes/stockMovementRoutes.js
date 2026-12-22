@@ -48,8 +48,14 @@ router.post('/', async (req, res) => {
       });
     }
 
-    const movementQuantity = Number(quantity);
+    const movementQuantity =
+      typeof quantity === 'number'
+        ? quantity
+        : typeof quantity === 'string' && quantity.trim() !== ''
+          ? Number(quantity)
+          : NaN;
 
+    // 1. Movement quantity must be a valid positive number.
     if (!Number.isFinite(movementQuantity) || movementQuantity <= 0) {
       return res.status(400).json({
         success: false,
@@ -84,6 +90,16 @@ router.post('/', async (req, res) => {
       });
     }
 
+    const availableStock = Number(selectedBatch.quantity);
+
+    // Reject an invalid or negative existing batch stock before calculating changes.
+    if (!Number.isFinite(availableStock) || availableStock < 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Available stock is invalid.'
+      });
+    }
+
     // Confirm that the batch belongs to the selected product
     if (selectedBatch.product.toString() !== product) {
       return res.status(400).json({
@@ -93,11 +109,12 @@ router.post('/', async (req, res) => {
     }
 
     // Calculate updated stock quantity
-    let updatedQuantity = Number(selectedBatch.quantity);
+    let updatedQuantity = availableStock;
 
     if (movementType === 'stock-in') {
       updatedQuantity += movementQuantity;
     } else if (movementType === 'stock-out') {
+      // 2. Stock Out cannot exceed available batch stock.
       if (updatedQuantity < movementQuantity) {
         return res.status(400).json({
           success: false,
@@ -110,6 +127,7 @@ router.post('/', async (req, res) => {
       if (adjustmentDirection === 'increase') {
         updatedQuantity += movementQuantity;
       } else {
+        // 3. Stock Adjustment cannot make batch stock negative.
         if (updatedQuantity < movementQuantity) {
           return res.status(400).json({
             success: false,

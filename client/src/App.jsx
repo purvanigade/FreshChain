@@ -37,6 +37,10 @@ function App() {
   const [batchStatusFilter, setBatchStatusFilter] = useState('all');
   const [batchCategoryFilter, setBatchCategoryFilter] = useState('all');
 
+  // Expiry tracking page filters
+  const [expirySearch, setExpirySearch] = useState('');
+  const [expiryStatusFilter, setExpiryStatusFilter] = useState('all');
+
   const [movementFormData, setMovementFormData] = useState({
     product: '',
     batch: '',
@@ -48,10 +52,15 @@ function App() {
 
   const [activePage, setActivePage] = useState('Dashboard');
 
+  // Product page filters
+  const [productSearch, setProductSearch] = useState('');
+  const [productCategoryFilter, setProductCategoryFilter] = useState('all');
+
   // Product form states
   const [showForm, setShowForm] = useState(false);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
+  const [editingProductId, setEditingProductId] = useState('');
 
   const [formData, setFormData] = useState({
     name: '',
@@ -184,7 +193,37 @@ function App() {
     }));
   };
 
-  // Add product
+  // Reset product form
+  const resetProductForm = () => {
+    setFormData({
+      name: '',
+      category: '',
+      sku: '',
+      unit: '',
+      minimumStock: '',
+      description: ''
+    });
+    setEditingProductId('');
+    setFormError('');
+    setShowForm(false);
+  };
+
+  // Open product form for editing
+  const handleEditProduct = (product) => {
+    setFormData({
+      name: product.name || '',
+      category: product.category || '',
+      sku: product.sku || '',
+      unit: product.unit || '',
+      minimumStock: String(product.minimumStock ?? ''),
+      description: product.description || ''
+    });
+    setEditingProductId(product._id);
+    setFormError('');
+    setShowForm(true);
+  };
+
+  // Add or update product
   const handleAddProduct = async (event) => {
     event.preventDefault();
 
@@ -193,36 +232,74 @@ function App() {
       setFormError('');
 
       const productData = {
-        ...formData,
-        minimumStock: Number(formData.minimumStock)
+        name: formData.name.trim(),
+        category: formData.category.trim(),
+        sku: formData.sku.trim(),
+        unit: formData.unit.trim(),
+        minimumStock: Number(formData.minimumStock),
+        description: formData.description.trim()
       };
 
-      await API.post('/products', productData);
+      if (editingProductId) {
+        await API.put(`/products/${editingProductId}`, productData);
+        alert('Product updated successfully!');
+      } else {
+        await API.post('/products', productData);
+        alert('Product added successfully!');
+      }
 
-      alert('Product added successfully!');
+      resetProductForm();
 
-      setFormData({
-        name: '',
-        category: '',
-        sku: '',
-        unit: '',
-        minimumStock: '',
-        description: ''
-      });
-
-      setShowForm(false);
-
-      await fetchProducts();
-      await fetchLowStockProducts();
+      await Promise.all([
+        fetchProducts(),
+        fetchLowStockProducts()
+      ]);
     } catch (err) {
-      console.error('Error adding product:', err);
+      console.error('Error saving product:', err);
 
       setFormError(
         err.response?.data?.message ||
-        'Unable to add product. Please try again.'
+        `Unable to ${editingProductId ? 'update' : 'add'} product. Please try again.`
       );
     } finally {
       setSaving(false);
+    }
+  };
+
+  // Delete product
+  const handleDeleteProduct = async (product) => {
+    const hasBatches = batches.some(
+      (batch) => (batch.product?._id || batch.product) === product._id
+    );
+
+    if (hasBatches) {
+      alert(
+        'This product cannot be deleted because inventory batches are linked to it. Delete or reassign those batches first.'
+      );
+      return;
+    }
+
+    const confirmed = window.confirm(
+      `Are you sure you want to delete "${product.name}"? This action cannot be undone.`
+    );
+
+    if (!confirmed) return;
+
+    try {
+      await API.delete(`/products/${product._id}`);
+      alert('Product deleted successfully!');
+
+      await Promise.all([
+        fetchProducts(),
+        fetchLowStockProducts(),
+        fetchBatches()
+      ]);
+    } catch (err) {
+      console.error('Error deleting product:', err);
+      alert(
+        err.response?.data?.message ||
+        'Unable to delete product. Please try again.'
+      );
     }
   };
 
@@ -577,6 +654,30 @@ function App() {
     return matchesSearch && matchesStatus && matchesCategory;
   });
 
+  // Filter batches on the dedicated Expiry Tracking page
+  const filteredExpiryBatches = batches.filter((batch) => {
+    const searchText = expirySearch.toLowerCase().trim();
+    const productName = batch.product?.name?.toLowerCase() || '';
+    const batchNumber = batch.batchNumber?.toLowerCase() || '';
+    const sku = batch.product?.sku?.toLowerCase() || '';
+
+    const matchesSearch =
+      productName.includes(searchText) ||
+      batchNumber.includes(searchText) ||
+      sku.includes(searchText);
+
+    const matchesStatus =
+      expiryStatusFilter === 'all' ||
+      getExpiryStatus(batch.expiryDate) === expiryStatusFilter;
+
+    return matchesSearch && matchesStatus;
+  });
+
+  const clearExpiryFilters = () => {
+    setExpirySearch('');
+    setExpiryStatusFilter('all');
+  };
+
   // Clear batch filters
   const clearBatchFilters = () => {
     setBatchSearch('');
@@ -644,6 +745,21 @@ function App() {
     setMovementEndDate('');
   };
 
+  // Filter products on the Products page
+  const filteredProducts = products.filter((product) => {
+    const searchText = productSearch.toLowerCase().trim();
+    const matchesSearch =
+      (product.name || '').toLowerCase().includes(searchText) ||
+      (product.sku || '').toLowerCase().includes(searchText) ||
+      (product.category || '').toLowerCase().includes(searchText);
+
+    const matchesCategory =
+      productCategoryFilter === 'all' ||
+      product.category === productCategoryFilter;
+
+    return matchesSearch && matchesCategory;
+  });
+
   return (
     <div className="app-container">
 
@@ -667,8 +783,11 @@ function App() {
 
           <a
             href="#products"
-            className="nav-link"
-            onClick={() => setActivePage('Dashboard')}
+            className={`nav-link ${activePage === 'Products' ? 'active' : ''}`}
+            onClick={(event) => {
+              event.preventDefault();
+              setActivePage('Products');
+            }}
           >
             ◈ Products
           </a>
@@ -683,8 +802,11 @@ function App() {
 
           <a
             href="#expiry"
-            className="nav-link"
-            onClick={() => setActivePage('Inventory Batches')}
+            className={`nav-link ${activePage === 'Expiry Tracking' ? 'active' : ''}`}
+            onClick={(event) => {
+              event.preventDefault();
+              setActivePage('Expiry Tracking');
+            }}
           >
             ◷ Expiry Tracking
           </a>
@@ -978,6 +1100,184 @@ function App() {
           </>
         )}
 
+        {/* Products */}
+        {activePage === 'Products' && (
+          <>
+            <section className="dashboard-heading">
+              <div>
+                <h1>Product Management</h1>
+                <p>View and manage the products registered in FreshChain.</p>
+              </div>
+
+              <button
+                className="primary-button"
+                onClick={() => {
+                  setFormError('');
+                  setShowForm(true);
+                }}
+              >
+                + Add Product
+              </button>
+            </section>
+
+            <section className="stats-grid">
+              <div className="stat-card">
+                <div className="stat-top">
+                  <span>Total Products</span>
+                  <span className="stat-icon">📦</span>
+                </div>
+                <h2>{products.length}</h2>
+                <p>Products registered</p>
+              </div>
+
+              <div className="stat-card">
+                <div className="stat-top">
+                  <span>Categories</span>
+                  <span className="stat-icon">▦</span>
+                </div>
+                <h2>{new Set(products.map((product) => product.category).filter(Boolean)).size}</h2>
+                <p>Distinct product categories</p>
+              </div>
+
+              <div className="stat-card">
+                <div className="stat-top">
+                  <span>Low Stock Items</span>
+                  <span className="stat-icon">⚠️</span>
+                </div>
+                <h2>{lowStockProducts.length}</h2>
+                <p>Products requiring restocking</p>
+              </div>
+
+              <div className="stat-card">
+                <div className="stat-top">
+                  <span>Inventory Batches</span>
+                  <span className="stat-icon">▣</span>
+                </div>
+                <h2>{batches.length}</h2>
+                <p>Batches linked to products</p>
+              </div>
+            </section>
+
+            <section className="panel">
+              <div className="panel-heading">
+                <div>
+                  <h3>All Products</h3>
+                  <p>Product details stored in your database</p>
+                </div>
+
+                <button
+                  className="text-button"
+                  onClick={() => {
+                    fetchProducts();
+                    fetchLowStockProducts();
+                  }}
+                  disabled={loading}
+                >
+                  Refresh ↻
+                </button>
+              </div>
+
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
+                  gap: '12px',
+                  margin: '20px 0'
+                }}
+              >
+                <input
+                  type="text"
+                  placeholder="Search product, SKU or category..."
+                  value={productSearch}
+                  onChange={(event) => setProductSearch(event.target.value)}
+                />
+
+                <select
+                  value={productCategoryFilter}
+                  onChange={(event) => setProductCategoryFilter(event.target.value)}
+                >
+                  <option value="all">All Categories</option>
+                  {[...new Set(products.map((product) => product.category).filter(Boolean))].map((category) => (
+                    <option key={category} value={category}>
+                      {category}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div style={{ marginBottom: '15px' }}>
+                <button
+                  type="button"
+                  className="text-button"
+                  onClick={() => {
+                    setProductSearch('');
+                    setProductCategoryFilter('all');
+                  }}
+                >
+                  Clear Filters
+                </button>
+
+                <span style={{ marginLeft: '15px', color: '#777' }}>
+                  Showing {filteredProducts.length} of {products.length} products
+                </span>
+              </div>
+
+              {loading ? (
+                <p>Loading products...</p>
+              ) : error ? (
+                <p>{error}</p>
+              ) : filteredProducts.length === 0 ? (
+                <p>No matching products found. Add a product to get started.</p>
+              ) : (
+                <div className="table-wrapper">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Product Name</th>
+                        <th>Category</th>
+                        <th>SKU</th>
+                        <th>Unit</th>
+                        <th>Minimum Stock</th>
+                        <th>Description</th>
+                        <th>Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredProducts.map((product) => (
+                        <tr key={product._id}>
+                          <td><strong>{product.name}</strong></td>
+                          <td>{product.category || 'N/A'}</td>
+                          <td>{product.sku || 'N/A'}</td>
+                          <td>{product.unit || 'N/A'}</td>
+                          <td>{product.minimumStock ?? 0}</td>
+                          <td>{product.description || '—'}</td>
+                          <td>
+                            <button
+                              type="button"
+                              className="text-button"
+                              onClick={() => handleEditProduct(product)}
+                            >
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              className="text-button"
+                              style={{ color: '#dc2626', marginLeft: '10px' }}
+                              onClick={() => handleDeleteProduct(product)}
+                            >
+                              Delete
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+          </>
+        )}
+
         {/* Inventory Batches */}
         {activePage === 'Inventory Batches' && (
           <>
@@ -1205,6 +1505,158 @@ function App() {
           </>
         )}
 
+        {/* Expiry Tracking */}
+        {activePage === 'Expiry Tracking' && (
+          <>
+            <section className="dashboard-heading">
+              <div>
+                <h1>Expiry Tracking</h1>
+                <p>Monitor product batches and identify items that need attention.</p>
+              </div>
+              <button
+                type="button"
+                className="primary-button"
+                onClick={fetchBatches}
+                disabled={batchLoading}
+              >
+                {batchLoading ? 'Refreshing...' : 'Refresh ↻'}
+              </button>
+            </section>
+
+            <section className="stats-grid expiry-stats-grid">
+              <div className="stat-card">
+                <div className="stat-top">
+                  <span>Fresh</span>
+                  <span className="stat-icon">✓</span>
+                </div>
+                <h2>{batches.filter((batch) => getExpiryStatus(batch.expiryDate) === 'Fresh').length}</h2>
+                <p>More than 7 days remaining</p>
+              </div>
+
+              <div className="stat-card">
+                <div className="stat-top">
+                  <span>Expiring Soon</span>
+                  <span className="stat-icon">⏳</span>
+                </div>
+                <h2>{expiringSoonBatches.length}</h2>
+                <p>Within the next 7 days</p>
+              </div>
+
+              <div className="stat-card">
+                <div className="stat-top">
+                  <span>Expired</span>
+                  <span className="stat-icon">!</span>
+                </div>
+                <h2>{expiredBatches.length}</h2>
+                <p>Past their expiry date</p>
+              </div>
+
+              <div className="stat-card">
+                <div className="stat-top">
+                  <span>Total Batches</span>
+                  <span className="stat-icon">📦</span>
+                </div>
+                <h2>{batches.length}</h2>
+                <p>All tracked batches</p>
+              </div>
+            </section>
+
+            <section className="panel expiry-panel">
+              <div className="panel-heading">
+                <div>
+                  <h3>Batch Expiry Details</h3>
+                  <p>Search and filter batches by their current expiry status.</p>
+                </div>
+              </div>
+
+              <div className="expiry-filters">
+                <input
+                  type="text"
+                  placeholder="Search product, SKU or batch number..."
+                  value={expirySearch}
+                  onChange={(event) => setExpirySearch(event.target.value)}
+                  aria-label="Search expiry batches"
+                />
+                <select
+                  value={expiryStatusFilter}
+                  onChange={(event) => setExpiryStatusFilter(event.target.value)}
+                  aria-label="Filter by expiry status"
+                >
+                  <option value="all">All Statuses</option>
+                  <option value="Fresh">Fresh</option>
+                  <option value="Expiring Soon">Expiring Soon</option>
+                  <option value="Expired">Expired</option>
+                </select>
+                <button type="button" className="text-button" onClick={clearExpiryFilters}>
+                  Clear Filters
+                </button>
+              </div>
+
+              <div className="expiry-results-count">
+                Showing {filteredExpiryBatches.length} of {batches.length} batches
+              </div>
+
+              {batchLoading ? (
+                <p>Loading expiry information...</p>
+              ) : batchError ? (
+                <p className="form-error">{batchError}</p>
+              ) : filteredExpiryBatches.length === 0 ? (
+                <p className="expiry-empty">No matching batches found. Try changing your search or status filter.</p>
+              ) : (
+                <div className="table-wrapper">
+                  <table className="expiry-table">
+                    <thead>
+                      <tr>
+                        <th>Product Name</th>
+                        <th>Batch Number</th>
+                        <th>Quantity</th>
+                        <th>Expiry Date</th>
+                        <th>Days Remaining</th>
+                        <th>Status</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredExpiryBatches
+                        .slice()
+                        .sort((a, b) => new Date(a.expiryDate) - new Date(b.expiryDate))
+                        .map((batch) => {
+                          const status = getExpiryStatus(batch.expiryDate);
+                          const expiry = new Date(batch.expiryDate);
+                          expiry.setHours(0, 0, 0, 0);
+                          const daysRemaining = Math.ceil((expiry - today) / (1000 * 60 * 60 * 24));
+
+                          return (
+                            <tr key={batch._id}>
+                              <td>
+                                <strong>{batch.product?.name || 'Unknown Product'}</strong>
+                                <small className="expiry-sku">{batch.product?.sku || 'No SKU'}</small>
+                              </td>
+                              <td>{batch.batchNumber || 'N/A'}</td>
+                              <td>{batch.quantity} {batch.product?.unit || ''}</td>
+                              <td>{formatDate(batch.expiryDate)}</td>
+                              <td>
+                                {status === 'Expired'
+                                  ? `${Math.abs(daysRemaining)} day(s) ago`
+                                  : daysRemaining === 0
+                                    ? 'Today'
+                                    : `${daysRemaining} day(s)`}
+                              </td>
+                              <td>
+                                <span className={`status expiry-status ${status === 'Fresh' ? 'good' : status === 'Expiring Soon' ? 'expiring-soon' : 'expired-status'}`}>
+                                  {status}
+                                </span>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+          </>
+        )}
+
         {/* Stock Movements */}
         {activePage === 'Stock Movements' && (
           <>
@@ -1410,14 +1862,14 @@ function App() {
           <div className="product-modal">
             <div className="modal-heading">
               <div>
-                <h2>Add New Product</h2>
-                <p>Enter the product details below.</p>
+                <h2>{editingProductId ? 'Edit Product' : 'Add New Product'}</h2>
+                <p>{editingProductId ? 'Update the product details below.' : 'Enter the product details below.'}</p>
               </div>
 
               <button
                 type="button"
                 className="close-button"
-                onClick={() => setShowForm(false)}
+                onClick={resetProductForm}
               >
                 ×
               </button>
@@ -1502,7 +1954,7 @@ function App() {
                 <button
                   type="button"
                   className="cancel-button"
-                  onClick={() => setShowForm(false)}
+                  onClick={resetProductForm}
                   disabled={saving}
                 >
                   Cancel
@@ -1513,7 +1965,7 @@ function App() {
                   className="primary-button"
                   disabled={saving}
                 >
-                  {saving ? 'Saving...' : 'Save Product'}
+                  {saving ? (editingProductId ? 'Updating...' : 'Saving...') : (editingProductId ? 'Update Product' : 'Save Product')}
                 </button>
               </div>
             </form>

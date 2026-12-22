@@ -11,24 +11,28 @@ The application provides a centralized dashboard for managing products and inven
 - Total available stock across inventory batches.
 - Expiry alerts for products nearing their expiry date.
 - Low-stock alerts for products below their minimum stock level.
+- Recent inventory overview.
 
 ### 2. Product Management
-- Add and manage products.
+- Add, view, edit and delete products.
 - Store product name, category, SKU, unit and minimum stock level.
 - Maintain product descriptions.
+- Search and filter products.
+- Prevent duplicate SKUs.
 
 ### 3. Inventory Batch Management
-- Add new inventory batches.
+- Add, edit and delete inventory batches.
 - Store batch number, quantity, manufacturing date and expiry date.
 - Maintain supplier and purchase price information.
-- Edit and delete inventory batches.
 - Search batches by product name, SKU or batch number.
 - Filter batches by expiry status and product category.
+- Validate manufacturing and expiry dates.
 
 ### 4. Expiry Tracking
 - Identify expired inventory batches.
 - Identify batches expiring within the next seven days.
 - Display expiry information on the dashboard.
+- Categorize batches as Fresh, Expiring Soon or Expired.
 
 ### 5. Stock Movement Tracking
 - Record stock-in transactions.
@@ -37,6 +41,7 @@ The application provides a centralized dashboard for managing products and inven
 - Automatically update batch quantities when a movement is recorded.
 - Maintain stock movement history.
 - Search and filter movements by type and date.
+- Prevent stock-out quantities from exceeding available stock.
 
 ## Technology Stack
 
@@ -58,26 +63,33 @@ The application provides a centralized dashboard for managing products and inven
 
 **Development Tools**
 - Visual Studio Code
+- Code0 VS Code Extension
 - Git and GitHub
 - Postman
+
+## Application Architecture
+
+FreshChain follows a client-server architecture:
+
+1. **Frontend:** React provides the user interface and uses Axios to communicate with the backend.
+2. **Backend:** Express.js handles API requests, business logic and input validation.
+3. **Database:** MongoDB stores product information, inventory batches and stock movement records using Mongoose models.
+
+The frontend communicates with the backend through REST APIs. The backend validates requests and performs database operations.
 
 ## Project Structure
 
 ```text
 FreshChain/
-│
 ├── client/
 │   ├── public/
-│   ├── src/
-│   │   ├── services/
-│   │   │   └── api.js
-│   │   ├── App.jsx
-│   │   ├── App.css
-│   │   ├── index.css
-│   │   └── main.jsx
-│   ├── package.json
-│   └── vite.config.js
-│
+│   └── src/
+│       ├── services/
+│       │   └── api.js
+│       ├── App.jsx
+│       ├── App.css
+│       ├── index.css
+│       └── main.jsx
 ├── server/
 │   ├── config/
 │   │   └── db.js
@@ -92,7 +104,12 @@ FreshChain/
 │   ├── .env
 │   ├── package.json
 │   └── server.js
-│
+├── screenshots/
+│   ├── dashboard.png
+│   ├── products.png
+│   ├── inventory_batches.png
+│   ├── expiry_tracking.png
+│   └── stock_movement.png
 ├── .gitignore
 └── README.md
 ```
@@ -100,8 +117,6 @@ FreshChain/
 ## Installation and Setup
 
 ### Prerequisites
-
-Make sure the following are installed:
 - Node.js and npm
 - MongoDB Atlas account
 - Git
@@ -115,8 +130,6 @@ cd FreshChain
 
 ### 2. Backend Setup
 
-Open a terminal:
-
 ```bash
 cd server
 npm install
@@ -129,7 +142,7 @@ PORT=5000
 MONGO_URI=your_mongodb_connection_string
 ```
 
-Replace the placeholder with your own MongoDB Atlas connection string. Do not share or commit this file.
+Replace the placeholder with your own MongoDB Atlas connection string. Never commit database credentials.
 
 Start the backend:
 
@@ -137,9 +150,7 @@ Start the backend:
 node server.js
 ```
 
-The backend runs at:
-
-`http://localhost:5000`
+Backend URL: `http://localhost:5000`
 
 ### 3. Frontend Setup
 
@@ -151,13 +162,9 @@ npm install
 npm run dev
 ```
 
-The frontend runs at:
-
-`http://localhost:5173`
+Frontend URL: `http://localhost:5173`
 
 ## API Overview
-
-The backend provides REST API endpoints for:
 
 | Method | Endpoint | Purpose |
 |---|---|---|
@@ -173,6 +180,23 @@ The backend provides REST API endpoints for:
 | GET | `/api/stock-movements` | Retrieve stock movement history |
 | POST | `/api/stock-movements` | Record a stock movement |
 
+## Screenshots
+
+### 1. Dashboard
+![FreshChain Dashboard](screenshots/dashboard.png)
+
+### 2. Product Management
+![Product Management](screenshots/products.png)
+
+### 3. Inventory Batch Management
+![Inventory Batch Management](screenshots/inventory_batches.png)
+
+### 4. Expiry Tracking
+![Expiry Tracking](screenshots/expiry_tracking.png)
+
+### 5. Stock Movement
+![Stock Movement](screenshots/stock_movement.png)
+
 ## Database
 
 FreshChain uses MongoDB Atlas to store product information, inventory batches and stock movement records.
@@ -183,7 +207,53 @@ The application uses Mongoose schemas and relationships to connect products, bat
 
 - MongoDB credentials are stored in environment variables.
 - The `.env` file is excluded from Git using `.gitignore`.
-- Never commit database credentials or other sensitive configuration details.
+- Database credentials and other sensitive configuration details should never be committed to GitHub.
+
+## Testing and Validation
+
+The following workflows were manually tested:
+
+- Duplicate SKU creation is rejected with a clear error message.
+- Valid stock-in and stock-out transactions update batch quantities.
+- Stock-out quantities greater than available stock are rejected.
+- Stock adjustments that would make stock negative are rejected.
+- Manufacturing date is optional.
+- Expiry date is required.
+- Expiry dates earlier than manufacturing dates are rejected.
+- Partial batch updates retain existing dates and enforce date-range validation.
+- The browser date picker prevents selecting impossible calendar dates.
+
+## Code0 Usage
+
+The Code0 VS Code extension was used to inspect existing code, identify validation gaps, propose changes and apply targeted improvements.
+
+### Activity 1: Duplicate SKU Validation
+- Inspected product creation and update routes.
+- Improved duplicate-key error handling.
+- Changed duplicate SKU responses to HTTP 409 Conflict.
+- Independently tested duplicate product creation and verified the error message.
+
+### Activity 2: Stock Movement Validation
+- Reviewed stock movement routes and database models.
+- Improved quantity input validation and consistency between route and model validation.
+- Tested valid stock-in, valid stock-out, excessive stock-out and negative stock adjustment scenarios.
+
+### Activity 3: Batch Date Validation
+- Reviewed batch model and create/update routes.
+- Added strict date validation and manufacturing-expiry date comparison.
+- Preserved optional manufacturing dates and existing expiry-status functionality.
+- Tested valid batch creation, invalid date ordering and partial batch updates.
+
+**How Code0 helped:** It helped understand the existing implementation, identify missing validation cases, propose focused code changes and review the resulting diffs.
+
+**Independent verification:** Changes were reviewed and the relevant workflows were tested manually in the running application.
+
+## Known Limitations
+
+- Authentication and role-based authorization are not currently implemented.
+- Expiry alerts are displayed within the application; automated notifications are not implemented.
+- Advanced inventory analytics and downloadable reports are not currently available.
+- Database availability depends on the MongoDB Atlas connection.
 
 ## Future Enhancements
 

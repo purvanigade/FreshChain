@@ -32,7 +32,10 @@ const stockMovementSchema = new mongoose.Schema(
     quantity: {
       type: Number,
       required: true,
-      min: 0.01
+      validate: {
+        validator: value => Number.isFinite(value) && value > 0,
+        message: 'Quantity must be greater than zero.'
+      }
     },
 
     reason: {

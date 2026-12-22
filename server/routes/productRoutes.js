@@ -113,10 +113,10 @@ router.post('/', async (req, res) => {
             product
         });
     } catch (error) {
-        res.status(400).json({
+        res.status(error.code === 11000 ? 409 : 400).json({
             success: false,
             message: error.code === 11000
-                ? 'A product with this SKU already exists'
+                ? 'A product with this SKU already exists.'
                 : error.message
         });
     }
@@ -147,10 +147,10 @@ router.put('/:id', async (req, res) => {
             product
         });
     } catch (error) {
-        res.status(400).json({
+        res.status(error.code === 11000 ? 409 : 400).json({
             success: false,
             message: error.code === 11000
-                ? 'A product with this SKU already exists'
+                ? 'A product with this SKU already exists.'
                 : error.message
         });
     }

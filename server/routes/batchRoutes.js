@@ -49,6 +49,18 @@ router.get('/product/:productId', async (req, res) => {
 // POST: Add a new batch
 router.post('/', async (req, res) => {
     try {
+        const dateError = Batch.validateDateRange(
+            req.body.manufacturingDate,
+            req.body.expiryDate
+        );
+
+        if (dateError) {
+            return res.status(400).json({
+                success: false,
+                message: dateError
+            });
+        }
+
         const batch = await Batch.create(req.body);
 
         const populatedBatch = await Batch.findById(batch._id)
@@ -72,6 +84,42 @@ router.post('/', async (req, res) => {
 // PUT: Update a batch
 router.put('/:id', async (req, res) => {
     try {
+        const existingBatch = await Batch.findById(req.params.id)
+            .select('manufacturingDate expiryDate');
+
+        if (!existingBatch) {
+            return res.status(404).json({
+                success: false,
+                message: 'Batch not found'
+            });
+        }
+
+        const manufacturingDate = Object.prototype.hasOwnProperty.call(
+            req.body,
+            'manufacturingDate'
+        )
+            ? req.body.manufacturingDate
+            : existingBatch.manufacturingDate;
+
+        const expiryDate = Object.prototype.hasOwnProperty.call(
+            req.body,
+            'expiryDate'
+        )
+            ? req.body.expiryDate
+            : existingBatch.expiryDate;
+
+        const dateError = Batch.validateDateRange(
+            manufacturingDate,
+            expiryDate
+        );
+
+        if (dateError) {
+            return res.status(400).json({
+                success: false,
+                message: dateError
+            });
+        }
+
         const batch = await Batch.findByIdAndUpdate(
             req.params.id,
             req.body,
